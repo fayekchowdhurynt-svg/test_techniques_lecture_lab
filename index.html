@@ -1,0 +1,1533 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Checkout QA Lab · Class 4</title>
+
+<!-- Fonts: Space Grotesk (display/headers), Inter (body), JetBrains Mono (data/console) -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+<!-- React + Babel (no build step required — this is why the file "just works" on GitHub Pages) -->
+<script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+<script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+<script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+<style>
+/* ========================================================================
+   DESIGN TOKENS
+   Theme: "CI Test Runner" — the whole app is styled like a build/test
+   dashboard (think GitHub Actions / Jest output). This isn't decoration:
+   it's the same visual language students will see in real QA tooling,
+   so the UI itself is teaching them to read pass/fail/pending states.
+   ======================================================================== */
+:root{
+  --bg:            #0F1419;
+  --bg-raised:     #141A21;
+  --surface:       #171E27;
+  --surface-hover: #1C2530;
+  --border:        #2A323D;
+  --border-soft:   #232A33;
+
+  --text:          #E6EDF3;
+  --text-muted:    #8B96A3;
+  --text-faint:    #5B6472;
+
+  --pass:          #3FB950;
+  --pass-bg:       rgba(63,185,80,0.12);
+  --fail:          #F85149;
+  --fail-bg:       rgba(248,81,73,0.12);
+  --warn:          #D29922;
+  --warn-bg:       rgba(210,153,34,0.12);
+  --info:          #58A6FF;
+  --info-bg:       rgba(88,166,255,0.12);
+  --brand:         #A371F7;
+  --brand-bg:      rgba(163,113,247,0.12);
+
+  --font-display:  'Space Grotesk', sans-serif;
+  --font-body:     'Inter', sans-serif;
+  --font-mono:     'JetBrains Mono', monospace;
+
+  --radius:        10px;
+  --radius-sm:     6px;
+}
+
+*{ box-sizing:border-box; }
+html,body{ margin:0; padding:0; }
+body{
+  background:var(--bg);
+  color:var(--text);
+  font-family:var(--font-body);
+  -webkit-font-smoothing:antialiased;
+}
+#root{ min-height:100vh; }
+
+::selection{ background:var(--brand-bg); color:var(--brand); }
+
+a{ color:var(--info); }
+
+button{ font-family:inherit; cursor:pointer; }
+input,select,textarea{ font-family:inherit; }
+
+/* Scrollbar (subtle, terminal-ish) */
+::-webkit-scrollbar{ width:10px; height:10px; }
+::-webkit-scrollbar-track{ background:var(--bg); }
+::-webkit-scrollbar-thumb{ background:var(--border); border-radius:5px; }
+::-webkit-scrollbar-thumb:hover{ background:var(--text-faint); }
+
+/* ------------------------------------------------------------------ */
+/* Layout shell                                                        */
+/* ------------------------------------------------------------------ */
+.app-shell{ min-height:100vh; display:flex; flex-direction:column; }
+
+.topbar{
+  position:sticky; top:0; z-index:40;
+  background:rgba(15,20,25,0.92);
+  backdrop-filter:blur(10px);
+  border-bottom:1px solid var(--border);
+}
+.topbar-inner{
+  max-width:1180px; margin:0 auto; padding:14px 24px 0 24px;
+}
+.brand-row{ display:flex; align-items:center; justify-content:space-between; margin-bottom:12px; }
+.brand{ display:flex; align-items:center; gap:10px; }
+.brand-mark{
+  width:30px; height:30px; border-radius:8px;
+  background:linear-gradient(135deg, var(--brand), var(--info));
+  display:flex; align-items:center; justify-content:center;
+  font-family:var(--font-mono); font-weight:700; font-size:14px; color:#0F1419;
+  flex-shrink:0;
+}
+.brand-text{ font-family:var(--font-display); font-weight:700; font-size:16px; letter-spacing:0.2px; }
+.brand-sub{ font-family:var(--font-mono); font-size:11px; color:var(--text-faint); margin-top:1px; }
+
+.run-badge{
+  display:flex; align-items:center; gap:7px;
+  font-family:var(--font-mono); font-size:12px; color:var(--text-muted);
+  background:var(--surface); border:1px solid var(--border);
+  padding:6px 12px; border-radius:100px;
+}
+.dot{ width:7px; height:7px; border-radius:50%; background:var(--pass); box-shadow:0 0 0 3px var(--pass-bg); }
+.dot.pulse{ animation:pulse 1.6s ease-in-out infinite; }
+@keyframes pulse{ 0%,100%{opacity:1;} 50%{opacity:0.35;} }
+
+/* Pipeline nav — stages are a real sequence, so numbering carries info */
+.pipeline{
+  display:flex; align-items:stretch; gap:0;
+  overflow-x:auto;
+  scrollbar-width:none;
+}
+.pipeline::-webkit-scrollbar{ display:none; }
+.stage{
+  position:relative;
+  display:flex; align-items:center; gap:9px;
+  padding:10px 18px 14px 0;
+  border:none; background:none; color:var(--text-muted);
+  font-family:var(--font-body); font-size:13.5px; font-weight:600;
+  white-space:nowrap;
+  border-bottom:2px solid transparent;
+  transition:color .15s ease, border-color .15s ease;
+}
+.stage:hover{ color:var(--text); }
+.stage.active{ color:var(--text); border-bottom-color:var(--brand); }
+.stage-num{
+  font-family:var(--font-mono); font-size:11px; font-weight:600;
+  width:20px; height:20px; border-radius:5px;
+  display:flex; align-items:center; justify-content:center;
+  background:var(--surface); border:1px solid var(--border); color:var(--text-faint);
+  flex-shrink:0;
+}
+.stage.active .stage-num{ background:var(--brand-bg); border-color:var(--brand); color:var(--brand); }
+.stage.done .stage-num{ background:var(--pass-bg); border-color:var(--pass); color:var(--pass); }
+.stage-arrow{ color:var(--border); font-size:13px; padding:0 2px; align-self:center; margin-bottom:14px; }
+
+/* Console strip — signature element: live coverage readout, always visible */
+.console-strip{
+  border-bottom:1px solid var(--border);
+  background:var(--bg-raised);
+}
+.console-inner{
+  max-width:1180px; margin:0 auto; padding:9px 24px;
+  display:flex; align-items:center; gap:16px; flex-wrap:wrap;
+}
+.console-line{
+  font-family:var(--font-mono); font-size:12px; color:var(--text-faint);
+  display:flex; align-items:center; gap:8px; flex:1; min-width:220px;
+}
+.console-line .prompt{ color:var(--brand); }
+.console-line .count{ color:var(--text); font-weight:600; }
+.mini-bar{
+  flex:1; max-width:220px; height:6px; border-radius:3px; background:var(--border-soft);
+  overflow:hidden; min-width:80px;
+}
+.mini-bar-fill{ height:100%; background:linear-gradient(90deg, var(--info), var(--pass)); transition:width .3s ease; }
+.console-cats{
+  display:flex; gap:10px; font-family:var(--font-mono); font-size:11px; color:var(--text-faint); flex-wrap:wrap;
+}
+.console-cats b{ color:var(--text-muted); font-weight:600; }
+
+/* ------------------------------------------------------------------ */
+/* Content                                                             */
+/* ------------------------------------------------------------------ */
+.content{ flex:1; max-width:1180px; width:100%; margin:0 auto; padding:32px 24px 80px 24px; }
+
+h1.page-title{
+  font-family:var(--font-display); font-size:28px; font-weight:700; margin:0 0 6px 0;
+  letter-spacing:-0.3px;
+}
+p.page-sub{ color:var(--text-muted); font-size:14.5px; margin:0 0 28px 0; max-width:640px; line-height:1.55; }
+
+.eyebrow{
+  font-family:var(--font-mono); font-size:11px; letter-spacing:1px; text-transform:uppercase;
+  color:var(--brand); margin-bottom:8px; display:block; font-weight:600;
+}
+
+.card{
+  background:var(--surface); border:1px solid var(--border); border-radius:var(--radius);
+  padding:20px;
+}
+.card + .card{ margin-top:14px; }
+
+.grid-2{ display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+.grid-3{ display:grid; grid-template-columns:repeat(3,1fr); gap:16px; }
+@media (max-width:820px){ .grid-2,.grid-3{ grid-template-columns:1fr; } }
+
+/* Buttons */
+.btn{
+  font-family:var(--font-body); font-weight:600; font-size:13.5px;
+  padding:9px 16px; border-radius:var(--radius-sm); border:1px solid var(--border);
+  background:var(--surface-hover); color:var(--text);
+  transition:all .12s ease; display:inline-flex; align-items:center; gap:7px;
+}
+.btn:hover{ border-color:var(--text-faint); transform:translateY(-1px); }
+.btn:active{ transform:translateY(0); }
+.btn-primary{ background:var(--brand); border-color:var(--brand); color:#0F1419; }
+.btn-primary:hover{ background:#B587FF; border-color:#B587FF; }
+.btn-info{ background:var(--info); border-color:var(--info); color:#0F1419; }
+.btn-info:hover{ background:#79B8FF; }
+.btn-ghost{ background:transparent; }
+.btn-danger{ background:transparent; border-color:var(--fail); color:var(--fail); }
+.btn-danger:hover{ background:var(--fail-bg); }
+.btn-sm{ padding:6px 11px; font-size:12.5px; }
+.btn:disabled{ opacity:0.45; cursor:not-allowed; transform:none; }
+.btn-block{ width:100%; justify-content:center; }
+
+/* Badges / pills */
+.pill{
+  font-family:var(--font-mono); font-size:11px; font-weight:600; padding:3px 9px;
+  border-radius:100px; display:inline-flex; align-items:center; gap:5px; white-space:nowrap;
+}
+.pill-pass{ background:var(--pass-bg); color:var(--pass); }
+.pill-fail{ background:var(--fail-bg); color:var(--fail); }
+.pill-warn{ background:var(--warn-bg); color:var(--warn); }
+.pill-info{ background:var(--info-bg); color:var(--info); }
+.pill-neutral{ background:var(--border-soft); color:var(--text-muted); }
+
+/* Forms */
+label.field-label{
+  display:block; font-size:12.5px; font-weight:600; color:var(--text-muted); margin-bottom:6px;
+}
+.input, select.input, textarea.input{
+  width:100%; background:var(--bg-raised); border:1px solid var(--border); color:var(--text);
+  border-radius:var(--radius-sm); padding:9px 11px; font-size:13.5px; outline:none;
+  transition:border-color .12s ease;
+}
+.input:focus{ border-color:var(--info); }
+.input.error{ border-color:var(--fail); }
+textarea.input{ resize:vertical; min-height:64px; font-family:var(--font-mono); font-size:12.5px; }
+.field{ margin-bottom:14px; }
+.field-error{ font-size:11.5px; color:var(--fail); margin-top:5px; font-family:var(--font-mono); }
+.field-hint{ font-size:11.5px; color:var(--text-faint); margin-top:5px; }
+
+/* Progress bars */
+.progress-track{ height:9px; background:var(--border-soft); border-radius:5px; overflow:hidden; }
+.progress-fill{ height:100%; border-radius:5px; transition:width .35s ease; }
+
+/* Test case card */
+.tc-card{
+  border:1px solid var(--border); border-radius:var(--radius); padding:14px 16px;
+  background:var(--bg-raised); margin-bottom:10px;
+}
+.tc-head{ display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:8px; }
+.tc-id{ font-family:var(--font-mono); font-size:12px; color:var(--brand); font-weight:600; }
+.tc-title{ font-weight:600; font-size:14px; }
+.tc-meta{ display:flex; gap:6px; flex-wrap:wrap; margin-top:6px; }
+.tc-body{ font-size:12.5px; color:var(--text-muted); margin-top:8px; line-height:1.6; }
+.tc-body b{ color:var(--text); }
+
+/* Console log (feedback / hints) */
+.console-log{
+  background:#0A0D11; border:1px solid var(--border); border-radius:var(--radius-sm);
+  padding:12px 14px; font-family:var(--font-mono); font-size:12.5px; line-height:1.7;
+  color:var(--text-muted); max-height:220px; overflow-y:auto;
+}
+.console-log .l-warn{ color:var(--warn); }
+.console-log .l-pass{ color:var(--pass); }
+.console-log .l-info{ color:var(--info); }
+.console-log .l-prompt{ color:var(--brand); }
+
+/* Requirement blocks */
+.req-block summary{
+  cursor:pointer; font-family:var(--font-display); font-weight:600; font-size:15px;
+  padding:14px 16px; list-style:none; display:flex; align-items:center; justify-content:between; gap:10px;
+}
+.req-block summary::-webkit-details-marker{ display:none; }
+.req-block{ border:1px solid var(--border); border-radius:var(--radius); margin-bottom:10px; overflow:hidden; background:var(--surface); }
+.req-block ul{ margin:0; padding:0 20px 16px 34px; font-size:13.5px; color:var(--text-muted); line-height:1.85; }
+.req-tag{
+  font-family:var(--font-mono); font-size:10px; padding:2px 7px; border-radius:4px; margin-right:8px;
+}
+
+/* Product grid */
+.product-card{
+  border:1px solid var(--border); border-radius:var(--radius); padding:14px; background:var(--bg-raised);
+  display:flex; flex-direction:column; gap:8px;
+}
+.product-card.oos{ opacity:0.55; }
+.product-name{ font-weight:600; font-size:14px; }
+.product-meta{ font-size:11.5px; color:var(--text-faint); font-family:var(--font-mono); }
+.product-price{ font-family:var(--font-mono); font-weight:700; font-size:16px; color:var(--info); }
+
+/* Nav tabs (sub-tabs within a section) */
+.subtabs{ display:flex; gap:6px; margin-bottom:18px; flex-wrap:wrap; }
+.subtab{
+  font-size:12.5px; font-weight:600; padding:7px 13px; border-radius:100px;
+  border:1px solid var(--border); background:var(--surface); color:var(--text-muted);
+}
+.subtab.active{ background:var(--brand-bg); border-color:var(--brand); color:var(--brand); }
+
+/* Toast */
+.toast{
+  position:fixed; bottom:22px; right:22px; z-index:100;
+  background:var(--surface); border:1px solid var(--border); border-left:3px solid var(--pass);
+  padding:12px 16px; border-radius:var(--radius-sm); max-width:340px; font-size:13px;
+  box-shadow:0 8px 24px rgba(0,0,0,0.4);
+}
+.toast.error{ border-left-color:var(--fail); }
+.toast.info{ border-left-color:var(--info); }
+
+/* Hint floating button */
+.hint-fab{
+  position:fixed; bottom:22px; left:22px; z-index:90;
+}
+
+/* misc */
+.flex{ display:flex; }
+.flex-between{ display:flex; align-items:center; justify-content:space-between; }
+.gap-8{ gap:8px; } .gap-12{ gap:12px; }
+.text-muted{ color:var(--text-muted); }
+.text-faint{ color:var(--text-faint); font-size:12px; }
+.mono{ font-family:var(--font-mono); }
+.mt-16{ margin-top:16px; } .mt-24{ margin-top:24px; } .mb-8{ margin-bottom:8px; }
+hr.rule{ border:none; border-top:1px solid var(--border); margin:20px 0; }
+
+.goal-grid{ display:grid; grid-template-columns:repeat(2,1fr); gap:10px; margin-top:18px; }
+@media (max-width:820px){ .goal-grid{ grid-template-columns:1fr; } }
+.goal-item{
+  display:flex; gap:10px; align-items:flex-start; padding:12px 14px; background:var(--surface);
+  border:1px solid var(--border); border-radius:var(--radius-sm);
+}
+.goal-num{ font-family:var(--font-mono); color:var(--brand); font-weight:700; font-size:12px; }
+
+.quiz-row{
+  display:flex; align-items:center; justify-content:space-between; gap:14px;
+  padding:12px 14px; border:1px solid var(--border); border-radius:var(--radius-sm);
+  background:var(--bg-raised); margin-bottom:8px;
+}
+.quiz-row .scenario{ font-size:13.5px; flex:1; }
+.quiz-choices{ display:flex; gap:6px; flex-shrink:0; }
+
+.chip-input{
+  display:inline-flex; align-items:center; gap:6px; padding:5px 10px; border-radius:100px;
+  border:1px solid var(--border); background:var(--bg-raised); font-family:var(--font-mono); font-size:12px;
+  cursor:pointer; user-select:none;
+}
+.chip-input.selected-valid{ border-color:var(--pass); background:var(--pass-bg); color:var(--pass); }
+.chip-input.selected-invalid{ border-color:var(--fail); background:var(--fail-bg); color:var(--fail); }
+
+footer.app-footer{
+  border-top:1px solid var(--border); padding:24px; text-align:center;
+  font-size:12px; color:var(--text-faint); font-family:var(--font-mono);
+}
+</style>
+</head>
+<body>
+<div id="root"></div>
+
+<script type="text/babel">
+const { useState, useMemo, useEffect, useRef } = React;
+
+/* ==========================================================================
+   SECTION 0 — DATA
+   All "business rules" from the spec live here as plain data so students
+   (and instructors) can find the source of truth for every rule in one
+   place, instead of it being scattered through UI logic.
+   ========================================================================== */
+
+const PRODUCTS = [
+  { id: 'p1', name: 'Wireless Earbuds',  price: 79.99, category: 'Electronics', stock: 8  },
+  { id: 'p2', name: 'Ceramic Coffee Mug', price: 14.50, category: 'Home',       stock: 25 },
+  { id: 'p3', name: 'Running Shoes',     price: 89.00, category: 'Apparel',     stock: 0  }, // intentionally out of stock
+  { id: 'p4', name: 'Yoga Mat',          price: 32.75, category: 'Fitness',     stock: 15 },
+  { id: 'p5', name: 'Backpack',          price: 54.99, category: 'Apparel',     stock: 4  },
+  { id: 'p6', name: 'Desk Lamp',         price: 27.30, category: 'Home',        stock: 10 },
+];
+
+const COUPONS = {
+  SAVE10:    { type: 'percent-off', value: 0.10, minSubtotal: 50, label: '10% off orders $50+' },
+  FREESHIP:  { type: 'free-standard-shipping', minSubtotal: 75, label: 'Free standard shipping on orders $75+' },
+  EXPIRED20: { type: 'expired', label: 'Expired coupon' },
+};
+
+const SHIPPING_RATES = { standard: 5.99, express: 14.99 };
+
+const REQUIREMENTS = [
+  { key: 'product', label: 'Product Rules', color: 'var(--info)', items: [
+    'Store has at least 5 products.',
+    'Each product has a name, price, category, and stock quantity.',
+    'A product cannot be added to the cart if it is out of stock.',
+    'Quantity in the cart cannot exceed available stock.',
+  ]},
+  { key: 'cart', label: 'Cart Rules', color: 'var(--brand)', items: [
+    'Quantity must be between 1 and 10.',
+    'Cart subtotal updates whenever quantity changes.',
+    'Checkout is blocked while the cart is empty.',
+    'Removing all items shows an empty-cart message.',
+  ]},
+  { key: 'coupon', label: 'Coupon Rules', color: 'var(--pass)', items: [
+    'SAVE10 gives 10% off if the subtotal is at least $50.',
+    'FREESHIP gives free standard shipping if the subtotal is at least $75.',
+    'An invalid code shows an error message.',
+    'EXPIRED20 shows an "expired coupon" message.',
+    'Only one coupon can be applied at a time.',
+  ]},
+  { key: 'shipping', label: 'Shipping Rules', color: 'var(--warn)', items: [
+    'Requires full name, address, city, state, ZIP code, and email.',
+    'ZIP code must be exactly 5 digits.',
+    'Email must be in valid email format.',
+    'Standard shipping costs $5.99. Express shipping costs $14.99.',
+    'Free shipping applies only when the coupon/subtotal rule allows it.',
+  ]},
+  { key: 'payment', label: 'Payment Rules', color: 'var(--fail)', items: [
+    'Payment is mock only — no real payments are processed.',
+    'Card number must be exactly 16 digits.',
+    'Expiration date is required.',
+    'CVV must be exactly 3 digits.',
+    'Card 4111 1111 1111 1111 simulates a successful payment.',
+    'Card 4000 0000 0000 0002 simulates a declined payment.',
+    'Any other valid 16-digit card shows "Unsupported test card."',
+  ]},
+  { key: 'order', label: 'Order Rules', color: '#79B8FF', items: [
+    'An order can be placed only when cart, shipping, and payment are all valid.',
+    'A successful order shows a confirmation number.',
+    'The confirmation shows products, subtotal, discount, shipping, total, and address.',
+    'After a successful order, the cart is cleared.',
+  ]},
+];
+
+const REQUIREMENT_AREAS = ['Product','Cart','Coupon','Shipping','Payment','Order Confirmation'];
+const TEST_TYPES = ['Positive','Negative','Boundary Value','Equivalence Partitioning','Smoke','Sanity','Regression'];
+const PRIORITIES = ['High','Medium','Low'];
+const STATUSES = ['Not Run','Pass','Fail','Blocked'];
+
+// Challenge requirement — the exact breakdown the student must hit
+const CHALLENGE_TARGET = {
+  'Positive': 4, 'Negative': 6, 'Boundary Value': 4,
+  'Equivalence Partitioning': 3, 'Smoke': 1, 'Sanity': 1, 'Regression': 1,
+};
+const CHALLENGE_TOTAL = Object.values(CHALLENGE_TARGET).reduce((a,b)=>a+b,0); // 20
+
+const HINTS = [
+  "Think about what happens when quantity is 0, 1, 10, and 11 — that's boundary value analysis in action.",
+  "Try testing a valid coupon just below, at, and above the minimum subtotal.",
+  "For regression testing, think about what existing checkout behavior should still work after the coupon feature was added.",
+  "For sanity testing, imagine only the ZIP code validation was changed. What narrow test would you run to confirm just that fix?",
+  "For smoke testing, ask: 'if I only had time for ONE test, which one proves the app isn't completely broken?'",
+  "Equivalence partitioning isn't about testing every value — it's about picking ONE representative value per group.",
+  "A negative test isn't just 'entering nothing' — think about wrong formats, wrong lengths, and values outside allowed ranges.",
+  "The out-of-stock product (Running Shoes) is sitting right there in the store. What test does it make possible?",
+  "Two coupons can each unlock something on their own — what happens if a student tries to apply both at once?",
+  "Declined and unsupported cards look similar to a user, but they're different rules. Make sure your test data proves which one you're testing.",
+];
+
+// 10 scenarios for the Positive vs Negative activity — 5 positive / 5 negative
+const PN_SCENARIOS = [
+  { id: 1, text: 'Add an in-stock product to the cart with quantity 3.', answer: 'positive' },
+  { id: 2, text: 'Try to add "Running Shoes" (0 in stock) to the cart.', answer: 'negative' },
+  { id: 3, text: 'Apply SAVE10 on a cart with a $60 subtotal.', answer: 'positive' },
+  { id: 4, text: 'Apply SAVE10 on a cart with a $20 subtotal.', answer: 'negative' },
+  { id: 5, text: 'Enter a 5-digit ZIP code in the shipping form.', answer: 'positive' },
+  { id: 6, text: 'Enter a 3-digit ZIP code in the shipping form.', answer: 'negative' },
+  { id: 7, text: 'Pay with card 4111 1111 1111 1111.', answer: 'positive' },
+  { id: 8, text: 'Pay with a 12-digit card number.', answer: 'negative' },
+  { id: 9, text: 'Set cart quantity to 10 for an item with 15 in stock.', answer: 'positive' },
+  { id: 10, text: 'Attempt checkout with an empty cart.', answer: 'negative' },
+];
+
+// Equivalence partitioning activity items — student sorts into valid / invalid
+const EP_ITEMS = [
+  { id: 'z1', label: 'ZIP: 12345', valid: true },
+  { id: 'z2', label: 'ZIP: 1234', valid: false },
+  { id: 'e1', label: 'Email: dana@example.com', valid: true },
+  { id: 'e2', label: 'Email: dana@example', valid: false },
+  { id: 'c1', label: 'Coupon: SAVE10 (on $80 cart)', valid: true },
+  { id: 'c2', label: 'Coupon: BOGO50 (does not exist)', valid: false },
+  { id: 'k1', label: 'Card: 4111111111111111', valid: true },
+  { id: 'k2', label: 'Card: 4111-11-1111', valid: false },
+];
+
+// Test Type Matching activity — definitions to match to terms
+const TYPE_DEFS = [
+  { term: 'Unit Testing', def: 'Testing a single function or component in isolation, e.g. the ZIP code validator alone.' },
+  { term: 'Integration Testing', def: 'Testing how two or more parts work together, e.g. cart totals feeding into the payment screen.' },
+  { term: 'System Testing', def: "Testing the entire checkout flow end-to-end, exactly as a real customer would use it." },
+  { term: 'Acceptance Testing', def: 'Confirming the app meets business requirements well enough to sign off for release.' },
+  { term: 'Smoke Testing', def: 'A quick check that the most critical path works at all before deeper testing begins.' },
+  { term: 'Sanity Testing', def: 'A narrow, focused check that one specific fix works, without testing everything else again.' },
+  { term: 'Regression Testing', def: 'Re-checking that existing features still work correctly after a new change was introduced.' },
+];
+
+// 8 instructor demo test cases — "Load Sample Test Cases"
+const SAMPLE_TEST_CASES = [
+  { id:'TC-101', title:'Valid checkout completes with SAVE10 applied', area:'Order Confirmation',
+    pre:'Cart subtotal is $80 (above the $50 SAVE10 minimum).',
+    steps:'1. Add products totaling $80.\n2. Apply coupon SAVE10.\n3. Complete shipping with valid data.\n4. Pay with 4111111111111111.\n5. Place order.',
+    data:'Coupon: SAVE10 | Card: 4111111111111111',
+    expected:'Order succeeds. Confirmation screen shows a 10% discount line, a confirmation number, and the cart is cleared.',
+    actual:'', status:'Not Run', type:'Positive', priority:'High' },
+  { id:'TC-102', title:'Checkout is blocked when the cart is empty', area:'Cart',
+    pre:'Cart has 0 items.',
+    steps:'1. Ensure cart is empty.\n2. Attempt to proceed to checkout.',
+    data:'Cart items: 0',
+    expected:'Checkout is blocked and an "your cart is empty" message is shown. No shipping/payment step is reachable.',
+    actual:'', status:'Not Run', type:'Negative', priority:'High' },
+  { id:'TC-103', title:'Quantity above 10 is rejected', area:'Cart',
+    pre:'Product with stock >= 11 is in the cart.',
+    steps:'1. Add Desk Lamp to cart.\n2. Set quantity to 11.',
+    data:'Quantity: 11',
+    expected:'Quantity is rejected or capped; an error explains the 1–10 limit.',
+    actual:'', status:'Not Run', type:'Boundary Value', priority:'Medium' },
+  { id:'TC-104', title:'Quantity cannot exceed available stock', area:'Product',
+    pre:'Backpack has 4 in stock.',
+    steps:'1. Add Backpack to cart.\n2. Set quantity to 5.',
+    data:'Product: Backpack (stock 4) | Quantity: 5',
+    expected:'An error states only 4 are available; quantity is not accepted at 5.',
+    actual:'', status:'Not Run', type:'Negative', priority:'Medium' },
+  { id:'TC-105', title:'Invalid ZIP code format is rejected', area:'Shipping',
+    pre:'Shipping form is open with other fields valid.',
+    steps:'1. Fill all shipping fields.\n2. Enter ZIP "123".\n3. Submit shipping step.',
+    data:'ZIP: 123',
+    expected:'Form shows a validation error requiring exactly 5 digits; step does not advance.',
+    actual:'', status:'Not Run', type:'Equivalence Partitioning', priority:'Medium' },
+  { id:'TC-106', title:'Invalid email format is rejected', area:'Shipping',
+    pre:'Shipping form is open with other fields valid.',
+    steps:'1. Fill all shipping fields.\n2. Enter email "dana@example".\n3. Submit shipping step.',
+    data:'Email: dana@example',
+    expected:'Form shows a validation error requiring a valid email format; step does not advance.',
+    actual:'', status:'Not Run', type:'Equivalence Partitioning', priority:'Medium' },
+  { id:'TC-107', title:'Declined test card shows a decline message', area:'Payment',
+    pre:'Cart, shipping are valid.',
+    steps:'1. Complete cart and shipping.\n2. Enter card 4000000000000002.\n3. Submit payment.',
+    data:'Card: 4000000000000002',
+    expected:'Order is not placed. A "payment declined" message is shown; cart is not cleared.',
+    actual:'', status:'Not Run', type:'Negative', priority:'High' },
+  { id:'TC-108', title:'Regression: cart total stays correct after quantity update, post coupon feature', area:'Cart',
+    pre:'Coupon feature has shipped. Cart has one item at qty 2.',
+    steps:'1. Add Yoga Mat (× 2) to cart.\n2. Confirm subtotal = $65.50.\n3. Increase quantity to 3.\n4. Confirm subtotal recalculates to $98.25.',
+    data:'Yoga Mat @ $32.75, qty 2 → 3',
+    expected:'Subtotal recalculates correctly to $98.25 with no coupon-related side effects.',
+    actual:'', status:'Not Run', type:'Regression', priority:'Medium' },
+];
+
+/* ==========================================================================
+   SECTION 1 — SMALL SHARED UI PIECES
+   ========================================================================== */
+
+function Pill({ tone='neutral', children }) {
+  return <span className={`pill pill-${tone}`}>{children}</span>;
+}
+
+function StatusPill({ status }) {
+  const map = {
+    'Pass': ['pass', '●'], 'Fail': ['fail', '●'], 'Blocked': ['warn', '●'], 'Not Run': ['neutral', '○'],
+  };
+  const [tone, dot] = map[status] || ['neutral', '○'];
+  return <Pill tone={tone}>{dot} {status}</Pill>;
+}
+
+function ProgressBar({ pct, colorVar='var(--info)' }) {
+  return (
+    <div className="progress-track">
+      <div className="progress-fill" style={{ width: `${Math.min(100,pct)}%`, background: colorVar }} />
+    </div>
+  );
+}
+
+function Toast({ toast, onClose }) {
+  if (!toast) return null;
+  useEffect(() => {
+    const t = setTimeout(onClose, 4200);
+    return () => clearTimeout(t);
+  }, [toast]);
+  return (
+    <div className={`toast ${toast.tone || ''}`}>
+      {toast.message}
+    </div>
+  );
+}
+
+/* ==========================================================================
+   SECTION 2 — CONSOLE STRIP (signature element)
+   Always-visible readout of Final Challenge progress, styled like a CI
+   pipeline summary line. Clicking it jumps to the Builder & Challenge stage.
+   ========================================================================== */
+
+function ConsoleStrip({ testCases, onJump }) {
+  const done = testCases.length;
+  const pct = Math.round((Math.min(done, CHALLENGE_TOTAL) / CHALLENGE_TOTAL) * 100);
+  const counts = {};
+  TEST_TYPES.forEach(t => counts[t] = testCases.filter(tc => tc.type === t).length);
+
+  return (
+    <div className="console-strip">
+      <div className="console-inner">
+        <div className="console-line" style={{cursor:'pointer'}} onClick={onJump}>
+          <span className="prompt">$</span>
+          <span>running checkout-qa-lab test suite —</span>
+          <span className="count">{Math.min(done,CHALLENGE_TOTAL)}/{CHALLENGE_TOTAL}</span>
+          <span>required cases</span>
+          <div className="mini-bar"><div className="mini-bar-fill" style={{width:`${pct}%`}}/></div>
+        </div>
+        <div className="console-cats">
+          {Object.entries(CHALLENGE_TARGET).map(([type, target]) => (
+            <span key={type}><b>{type.slice(0,4)}</b> {counts[type]}/{target}</span>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ==========================================================================
+   SECTION 3 — STAGE 1: HOME / LESSON INTRO
+   ========================================================================== */
+
+function HomeSection({ goTo }) {
+  const goals = [
+    'Positive vs. negative test cases',
+    'Boundary value analysis',
+    'Equivalence partitioning',
+    'Smoke testing',
+    'Sanity testing',
+    'Regression testing',
+    'Writing professional, unambiguous test cases',
+  ];
+  return (
+    <div>
+      <span className="eyebrow">Class 4 · Test Case Design + Test Types &amp; Levels</span>
+      <h1 className="page-title">E-Commerce Checkout QA Lab</h1>
+      <p className="page-sub">
+        Today you're not testing a login form. You're testing a full checkout flow —
+        cart, coupons, shipping, and mock payment — the kind of multi-step workflow
+        you'll actually see on the job. Every rule below is real and enforced by
+        this app, so your test cases can be proven right or wrong, not guessed at.
+      </p>
+
+      <div className="grid-2">
+        <div className="card">
+          <span className="eyebrow" style={{color:'var(--info)'}}>What you're testing</span>
+          <p style={{fontSize:'13.5px', color:'var(--text-muted)', lineHeight:1.7, margin:0}}>
+            A small online store: browse products → add to cart → adjust quantity →
+            apply a coupon → enter shipping → choose a shipping method → enter mock
+            payment → place the order → view confirmation. Nine steps, six rule sets,
+            dozens of ways for things to go wrong on purpose.
+          </p>
+        </div>
+        <div className="card">
+          <span className="eyebrow" style={{color:'var(--pass)'}}>How the lab works</span>
+          <p style={{fontSize:'13.5px', color:'var(--text-muted)', lineHeight:1.7, margin:0}}>
+            Move through the pipeline above, stage by stage: read the requirements,
+            play with the live store, practice the core test design skills, then
+            write and ship 20 real test cases in the Builder. The console strip at
+            the top tracks your progress the whole way.
+          </p>
+        </div>
+      </div>
+
+      <h2 style={{fontFamily:'var(--font-display)', fontSize:'16px', marginTop:'28px'}}>Learning goals</h2>
+      <div className="goal-grid">
+        {goals.map((g,i) => (
+          <div className="goal-item" key={i}>
+            <span className="goal-num">{String(i+1).padStart(2,'0')}</span>
+            <span style={{fontSize:'13.5px'}}>{g}</span>
+          </div>
+        ))}
+      </div>
+
+      <div className="flex gap-12 mt-24">
+        <button className="btn btn-primary" onClick={() => goTo('requirements')}>Start: Read Requirements →</button>
+      </div>
+    </div>
+  );
+}
+
+/* ==========================================================================
+   SECTION 4 — STAGE 2: REQUIREMENTS
+   ========================================================================== */
+
+function RequirementsSection() {
+  return (
+    <div>
+      <span className="eyebrow">Stage 2</span>
+      <h1 className="page-title">Requirements</h1>
+      <p className="page-sub">
+        These are the rules the checkout flow is actually built to follow. Read
+        them before you touch the simulator — every strong test case starts from
+        a rule, not a guess.
+      </p>
+      {REQUIREMENTS.map(block => (
+        <details className="req-block" key={block.key} open={block.key==='product'}>
+          <summary>
+            <span className="req-tag" style={{background:'var(--border-soft)', color:block.color}}>{block.label}</span>
+          </summary>
+          <ul>
+            {block.items.map((it,i) => <li key={i}>{it}</li>)}
+          </ul>
+        </details>
+      ))}
+    </div>
+  );
+}
+
+/* ==========================================================================
+   SECTION 5 — STAGE 3: INTERACTIVE STORE SIMULATOR
+   ========================================================================== */
+
+function money(n){ return `$${n.toFixed(2)}`; }
+function luhnLikeValidCardFormat(num){ return /^\d{16}$/.test(num); }
+function validEmail(e){ return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e); }
+function validZip(z){ return /^\d{5}$/.test(z); }
+
+function SimulatorSection({ pushToast }) {
+  const [cart, setCart] = useState({}); // { productId: qty }
+  const [couponInput, setCouponInput] = useState('');
+  const [appliedCoupon, setAppliedCoupon] = useState(null); // { code, ...meta }
+  const [couponMsg, setCouponMsg] = useState(null); // {tone, text}
+  const [shipMethod, setShipMethod] = useState('standard');
+  const [shipping, setShipping] = useState({ fullName:'', address:'', city:'', state:'', zip:'', email:'' });
+  const [shipErrors, setShipErrors] = useState({});
+  const [payment, setPayment] = useState({ cardNumber:'', exp:'', cvv:'' });
+  const [payErrors, setPayErrors] = useState({});
+  const [orderResult, setOrderResult] = useState(null); // {status, ...}
+  const [step, setStep] = useState('cart'); // cart -> shipping -> payment -> confirmation
+
+  const cartItems = Object.entries(cart).filter(([,qty]) => qty > 0).map(([id,qty]) => {
+    const product = PRODUCTS.find(p => p.id === id);
+    return { ...product, qty };
+  });
+  const subtotal = cartItems.reduce((sum,i) => sum + i.price * i.qty, 0);
+
+  function addToCart(product){
+    if (product.stock <= 0){
+      pushToast(`${product.name} is out of stock and cannot be added.`, 'error');
+      return;
+    }
+    setCart(prev => {
+      const current = prev[product.id] || 0;
+      const next = Math.min(current + 1, 10, product.stock);
+      if (next === current){
+        pushToast(`Cannot exceed available stock (${product.stock}) or the max quantity of 10.`, 'error');
+      }
+      return { ...prev, [product.id]: next };
+    });
+  }
+
+  function setQty(product, qty){
+    const clamped = Math.max(0, Math.min(qty, 10, product.stock));
+    setCart(prev => ({ ...prev, [product.id]: clamped }));
+  }
+
+  function removeItem(id){
+    setCart(prev => { const n = {...prev}; delete n[id]; return n; });
+  }
+
+  function applyCoupon(){
+    const code = couponInput.trim().toUpperCase();
+    if (appliedCoupon){
+      setCouponMsg({ tone:'warn', text:'Only one coupon can be applied at a time. Remove the current coupon first.' });
+      return;
+    }
+    const meta = COUPONS[code];
+    if (!meta){
+      setCouponMsg({ tone:'fail', text:`"${code}" is not a valid coupon code.` });
+      return;
+    }
+    if (meta.type === 'expired'){
+      setCouponMsg({ tone:'warn', text:'This coupon has expired and can no longer be used.' });
+      return;
+    }
+    if (meta.minSubtotal && subtotal < meta.minSubtotal){
+      setCouponMsg({ tone:'fail', text:`${code} requires a subtotal of at least ${money(meta.minSubtotal)}. Current subtotal is ${money(subtotal)}.` });
+      return;
+    }
+    setAppliedCoupon({ code, ...meta });
+    setCouponMsg({ tone:'pass', text:`${code} applied — ${meta.label}` });
+  }
+
+  function removeCoupon(){ setAppliedCoupon(null); setCouponMsg(null); setCouponInput(''); }
+
+  const discount = (appliedCoupon && appliedCoupon.type === 'percent-off') ? subtotal * appliedCoupon.value : 0;
+  let shippingCost = SHIPPING_RATES[shipMethod];
+  if (appliedCoupon && appliedCoupon.type === 'free-standard-shipping' && shipMethod === 'standard' && subtotal >= appliedCoupon.minSubtotal){
+    shippingCost = 0;
+  }
+  const total = Math.max(0, subtotal - discount) + shippingCost;
+
+  function validateShipping(){
+    const errs = {};
+    if (!shipping.fullName.trim()) errs.fullName = 'Full name is required.';
+    if (!shipping.address.trim()) errs.address = 'Address is required.';
+    if (!shipping.city.trim()) errs.city = 'City is required.';
+    if (!shipping.state.trim()) errs.state = 'State is required.';
+    if (!validZip(shipping.zip)) errs.zip = 'ZIP code must be exactly 5 digits.';
+    if (!validEmail(shipping.email)) errs.email = 'Enter a valid email address.';
+    setShipErrors(errs);
+    return Object.keys(errs).length === 0;
+  }
+
+  function submitShipping(){
+    if (cartItems.length === 0){ pushToast('Your cart is empty. Add a product before checking out.', 'error'); return; }
+    if (validateShipping()) setStep('payment');
+  }
+
+  function validatePaymentFormat(){
+    const errs = {};
+    if (!luhnLikeValidCardFormat(payment.cardNumber.replace(/\s/g,''))) errs.cardNumber = 'Card number must be exactly 16 digits.';
+    if (!payment.exp.trim()) errs.exp = 'Expiration date is required.';
+    if (!/^\d{3}$/.test(payment.cvv)) errs.cvv = 'CVV must be exactly 3 digits.';
+    setPayErrors(errs);
+    return Object.keys(errs).length === 0;
+  }
+
+  function placeOrder(){
+    if (!validatePaymentFormat()) return;
+    const card = payment.cardNumber.replace(/\s/g,'');
+    let status;
+    if (card === '4111111111111111') status = 'success';
+    else if (card === '4000000000000002') status = 'declined';
+    else status = 'unsupported';
+
+    if (status === 'success'){
+      const orderNumber = 'ORD-' + Math.random().toString(36).slice(2,8).toUpperCase();
+      setOrderResult({
+        status, orderNumber, items: cartItems, subtotal, discount, shippingCost, total,
+        address: { ...shipping }, method: shipMethod, coupon: appliedCoupon ? appliedCoupon.code : null,
+      });
+      setCart({});
+      setStep('confirmation');
+    } else {
+      setOrderResult({ status });
+    }
+  }
+
+  function resetSimulator(){
+    setCart({}); setCouponInput(''); setAppliedCoupon(null); setCouponMsg(null);
+    setShipping({ fullName:'', address:'', city:'', state:'', zip:'', email:'' }); setShipErrors({});
+    setPayment({ cardNumber:'', exp:'', cvv:'' }); setPayErrors({});
+    setOrderResult(null); setStep('cart'); setShipMethod('standard');
+  }
+
+  return (
+    <div>
+      <span className="eyebrow">Stage 3</span>
+      <h1 className="page-title">Interactive Store Simulator</h1>
+      <p className="page-sub">
+        This is the real thing — every rule from the Requirements page is enforced
+        here. Break it on purpose. Note exactly what happens; you'll turn these
+        observations into test cases in the Builder.
+      </p>
+
+      <div className="subtabs">
+        {['cart','shipping','payment','confirmation'].map(s => (
+          <span key={s} className={`subtab ${step===s ? 'active':''}`}>
+            {s === 'cart' ? '1 · Cart & Coupon' : s === 'shipping' ? '2 · Shipping' : s === 'payment' ? '3 · Payment' : '4 · Confirmation'}
+          </span>
+        ))}
+      </div>
+
+      {step === 'cart' && (
+        <div>
+          <div className="grid-3">
+            {PRODUCTS.map(p => (
+              <div className={`product-card ${p.stock<=0 ? 'oos':''}`} key={p.id}>
+                <div className="flex-between">
+                  <span className="product-name">{p.name}</span>
+                  {p.stock<=0 ? <Pill tone="fail">Out of stock</Pill> : <Pill tone="neutral">{p.stock} in stock</Pill>}
+                </div>
+                <span className="product-meta">{p.category}</span>
+                <span className="product-price">{money(p.price)}</span>
+                <button className="btn btn-sm btn-block" disabled={p.stock<=0} onClick={() => addToCart(p)}>
+                  {p.stock<=0 ? 'Unavailable' : 'Add to cart'}
+                </button>
+              </div>
+            ))}
+          </div>
+
+          <div className="card mt-24">
+            <span className="eyebrow">Cart</span>
+            {cartItems.length === 0 ? (
+              <p className="text-muted" style={{fontSize:'13.5px'}}>Your cart is empty. Add a product above.</p>
+            ) : (
+              <div>
+                {cartItems.map(item => (
+                  <div className="flex-between mt-16" key={item.id}>
+                    <div>
+                      <div style={{fontWeight:600, fontSize:13.5}}>{item.name}</div>
+                      <div className="text-faint">{money(item.price)} each · max {item.stock} in stock</div>
+                    </div>
+                    <div className="flex gap-8" style={{alignItems:'center'}}>
+                      <input type="number" className="input" style={{width:70}} min="0" max={Math.min(10,item.stock)}
+                        value={item.qty} onChange={e => setQty(item, parseInt(e.target.value||'0',10))} />
+                      <button className="btn btn-sm btn-danger" onClick={() => removeItem(item.id)}>Remove</button>
+                    </div>
+                  </div>
+                ))}
+                <hr className="rule" />
+                <div className="field flex gap-8">
+                  <input className="input" placeholder="Coupon code (try SAVE10, FREESHIP, EXPIRED20)"
+                    value={couponInput} onChange={e => setCouponInput(e.target.value)} disabled={!!appliedCoupon} />
+                  {appliedCoupon
+                    ? <button className="btn btn-sm btn-danger" onClick={removeCoupon}>Remove</button>
+                    : <button className="btn btn-sm" onClick={applyCoupon}>Apply</button>}
+                </div>
+                {couponMsg && <p style={{fontSize:12.5, color: couponMsg.tone==='pass' ? 'var(--pass)' : couponMsg.tone==='warn' ? 'var(--warn)' : 'var(--fail)'}}>{couponMsg.text}</p>}
+
+                <div className="flex-between mt-16" style={{fontSize:13.5}}>
+                  <span className="text-muted">Subtotal</span><span className="mono">{money(subtotal)}</span>
+                </div>
+                {discount>0 && <div className="flex-between" style={{fontSize:13.5}}><span className="text-muted">Discount</span><span className="mono" style={{color:'var(--pass)'}}>-{money(discount)}</span></div>}
+
+                <button className="btn btn-primary btn-block mt-16" onClick={submitShipping}>Continue to Shipping →</button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {step === 'shipping' && (
+        <div className="card">
+          <span className="eyebrow">Shipping information</span>
+          <div className="grid-2">
+            {[['fullName','Full name'],['email','Email'],['address','Address'],['city','City'],['state','State'],['zip','ZIP code']].map(([key,lbl]) => (
+              <div className="field" key={key}>
+                <label className="field-label">{lbl}</label>
+                <input className={`input ${shipErrors[key] ? 'error':''}`} value={shipping[key]}
+                  onChange={e => setShipping({...shipping, [key]: e.target.value})} />
+                {shipErrors[key] && <div className="field-error">{shipErrors[key]}</div>}
+              </div>
+            ))}
+          </div>
+
+          <div className="field">
+            <label className="field-label">Shipping method</label>
+            <div className="flex gap-12">
+              <label className="flex gap-8" style={{alignItems:'center', fontSize:13.5}}>
+                <input type="radio" checked={shipMethod==='standard'} onChange={()=>setShipMethod('standard')} />
+                Standard — {money(SHIPPING_RATES.standard)}
+              </label>
+              <label className="flex gap-8" style={{alignItems:'center', fontSize:13.5}}>
+                <input type="radio" checked={shipMethod==='express'} onChange={()=>setShipMethod('express')} />
+                Express — {money(SHIPPING_RATES.express)}
+              </label>
+            </div>
+          </div>
+
+          <div className="flex gap-12 mt-16">
+            <button className="btn btn-ghost" onClick={()=>setStep('cart')}>← Back</button>
+            <button className="btn btn-primary" onClick={submitShipping}>Continue to Payment →</button>
+          </div>
+        </div>
+      )}
+
+      {step === 'payment' && (
+        <div className="card">
+          <span className="eyebrow">Mock payment</span>
+          <p className="text-faint mt-16" style={{fontSize:12}}>
+            No real payment is processed. Try: 4111111111111111 (success), 4000000000000002 (declined), or any other 16-digit number (unsupported).
+          </p>
+          <div className="field">
+            <label className="field-label">Card number</label>
+            <input className={`input ${payErrors.cardNumber?'error':''}`} placeholder="16 digits" maxLength={19}
+              value={payment.cardNumber} onChange={e => setPayment({...payment, cardNumber:e.target.value})} />
+            {payErrors.cardNumber && <div className="field-error">{payErrors.cardNumber}</div>}
+          </div>
+          <div className="grid-2">
+            <div className="field">
+              <label className="field-label">Expiration (MM/YY)</label>
+              <input className={`input ${payErrors.exp?'error':''}`} placeholder="MM/YY"
+                value={payment.exp} onChange={e => setPayment({...payment, exp:e.target.value})} />
+              {payErrors.exp && <div className="field-error">{payErrors.exp}</div>}
+            </div>
+            <div className="field">
+              <label className="field-label">CVV</label>
+              <input className={`input ${payErrors.cvv?'error':''}`} placeholder="3 digits" maxLength={3}
+                value={payment.cvv} onChange={e => setPayment({...payment, cvv:e.target.value})} />
+              {payErrors.cvv && <div className="field-error">{payErrors.cvv}</div>}
+            </div>
+          </div>
+
+          {orderResult && orderResult.status !== 'success' && (
+            <div className={`card`} style={{background: orderResult.status==='declined' ? 'var(--fail-bg)' : 'var(--warn-bg)', border:'none'}}>
+              {orderResult.status==='declined'
+                ? <span style={{color:'var(--fail)', fontSize:13.5}}>Payment declined. Try a different card.</span>
+                : <span style={{color:'var(--warn)', fontSize:13.5}}>Unsupported test card. Use one of the documented test cards above.</span>}
+            </div>
+          )}
+
+          <hr className="rule" />
+          <div className="flex-between" style={{fontSize:13.5}}>
+            <span className="text-muted">Subtotal</span><span className="mono">{money(subtotal)}</span>
+          </div>
+          {discount>0 && <div className="flex-between" style={{fontSize:13.5}}><span className="text-muted">Discount</span><span className="mono" style={{color:'var(--pass)'}}>-{money(discount)}</span></div>}
+          <div className="flex-between" style={{fontSize:13.5}}>
+            <span className="text-muted">Shipping ({shipMethod})</span><span className="mono">{shippingCost===0?'FREE':money(shippingCost)}</span>
+          </div>
+          <div className="flex-between mt-16" style={{fontSize:16, fontWeight:700}}>
+            <span>Total</span><span className="mono">{money(total)}</span>
+          </div>
+
+          <div className="flex gap-12 mt-16">
+            <button className="btn btn-ghost" onClick={()=>setStep('shipping')}>← Back</button>
+            <button className="btn btn-primary" onClick={placeOrder}>Place Order</button>
+          </div>
+        </div>
+      )}
+
+      {step === 'confirmation' && orderResult && orderResult.status === 'success' && (
+        <div className="card">
+          <Pill tone="pass">✓ Order confirmed</Pill>
+          <h2 style={{fontFamily:'var(--font-display)', fontSize:20, margin:'10px 0'}}>Confirmation #{orderResult.orderNumber}</h2>
+          {orderResult.items.map(i => (
+            <div className="flex-between" key={i.id} style={{fontSize:13}}>
+              <span>{i.name} × {i.qty}</span><span className="mono">{money(i.price*i.qty)}</span>
+            </div>
+          ))}
+          <hr className="rule" />
+          <div className="flex-between" style={{fontSize:13.5}}><span className="text-muted">Subtotal</span><span className="mono">{money(orderResult.subtotal)}</span></div>
+          {orderResult.discount>0 && <div className="flex-between" style={{fontSize:13.5}}><span className="text-muted">Discount ({orderResult.coupon})</span><span className="mono" style={{color:'var(--pass)'}}>-{money(orderResult.discount)}</span></div>}
+          <div className="flex-between" style={{fontSize:13.5}}><span className="text-muted">Shipping</span><span className="mono">{orderResult.shippingCost===0?'FREE':money(orderResult.shippingCost)}</span></div>
+          <div className="flex-between mt-16" style={{fontSize:16, fontWeight:700}}><span>Total</span><span className="mono">{money(orderResult.total)}</span></div>
+          <hr className="rule" />
+          <span className="eyebrow">Ship to</span>
+          <p style={{fontSize:13, color:'var(--text-muted)', lineHeight:1.7}}>
+            {orderResult.address.fullName}<br/>{orderResult.address.address}<br/>{orderResult.address.city}, {orderResult.address.state} {orderResult.address.zip}<br/>{orderResult.address.email}
+          </p>
+          <button className="btn mt-16" onClick={resetSimulator}>Start a new order</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ==========================================================================
+   SECTION 6 — STAGE 4: TEST DESIGN PRACTICE
+   ========================================================================== */
+
+function PositiveNegativeActivity(){
+  const [answers, setAnswers] = useState({});
+  function choose(id, val){ setAnswers(prev => ({...prev, [id]: val})); }
+  const scored = PN_SCENARIOS.filter(s => answers[s.id]).length;
+  const correct = PN_SCENARIOS.filter(s => answers[s.id] === s.answer).length;
+  return (
+    <div>
+      <p className="text-muted" style={{fontSize:13.5}}>Classify each scenario as a <b style={{color:'var(--pass)'}}>positive</b> or <b style={{color:'var(--fail)'}}>negative</b> test case.</p>
+      {PN_SCENARIOS.map(s => {
+        const chosen = answers[s.id];
+        return (
+          <div className="quiz-row" key={s.id}>
+            <span className="scenario">{s.text}</span>
+            <div className="quiz-choices">
+              <button className={`btn btn-sm ${chosen==='positive' ? (s.answer==='positive'?'btn-primary':'btn-danger') : ''}`}
+                onClick={() => choose(s.id,'positive')}>Positive</button>
+              <button className={`btn btn-sm ${chosen==='negative' ? (s.answer==='negative'?'btn-primary':'btn-danger') : ''}`}
+                onClick={() => choose(s.id,'negative')}>Negative</button>
+              {chosen && (chosen===s.answer ? <Pill tone="pass">✓</Pill> : <Pill tone="fail">✕ was {s.answer}</Pill>)}
+            </div>
+          </div>
+        );
+      })}
+      <div className="card mt-16"><b>{correct}</b> of <b>{scored}</b> answered correctly ({PN_SCENARIOS.length} total).</div>
+    </div>
+  );
+}
+
+function BoundaryValueActivity(){
+  const CANDIDATES = [-1,0,1,2,5,9,10,11,15];
+  const CORRECT = new Set([0,1,2,9,10,11]);
+  const [picked, setPicked] = useState(new Set());
+  function toggle(v){
+    setPicked(prev => { const n = new Set(prev); n.has(v) ? n.delete(v) : n.add(v); return n; });
+  }
+  return (
+    <div>
+      <p className="text-muted" style={{fontSize:13.5}}>
+        Cart quantity must be between 1 and 10. Click every value you'd test as a strong boundary value.
+      </p>
+      <div className="flex gap-8" style={{flexWrap:'wrap'}}>
+        {CANDIDATES.map(v => {
+          const isPicked = picked.has(v);
+          const cls = isPicked ? (CORRECT.has(v) ? 'selected-valid' : 'selected-invalid') : '';
+          return <span key={v} className={`chip-input ${cls}`} onClick={() => toggle(v)}>{v}</span>;
+        })}
+      </div>
+      <div className="card mt-16">
+        <span className="eyebrow" style={{color:'var(--pass)'}}>Why these matter</span>
+        <ul style={{fontSize:13, color:'var(--text-muted)', lineHeight:1.8, margin:0, paddingLeft:18}}>
+          <li><b style={{color:'var(--text)'}}>0</b> — just below the minimum (should be rejected).</li>
+          <li><b style={{color:'var(--text)'}}>1</b> — the minimum itself (should be accepted).</li>
+          <li><b style={{color:'var(--text)'}}>2</b> — just above the minimum (should be accepted).</li>
+          <li><b style={{color:'var(--text)'}}>9</b> — just below the maximum (should be accepted).</li>
+          <li><b style={{color:'var(--text)'}}>10</b> — the maximum itself (should be accepted).</li>
+          <li><b style={{color:'var(--text)'}}>11</b> — just above the maximum (should be rejected).</li>
+        </ul>
+      </div>
+    </div>
+  );
+}
+
+function EquivalencePartitioningActivity(){
+  const [answers, setAnswers] = useState({});
+  function choose(id, val){ setAnswers(prev => ({...prev, [id]: val})); }
+  return (
+    <div>
+      <p className="text-muted" style={{fontSize:13.5}}>Sort each input into its <b style={{color:'var(--pass)'}}>valid</b> or <b style={{color:'var(--fail)'}}>invalid</b> equivalence class.</p>
+      {EP_ITEMS.map(item => {
+        const chosen = answers[item.id];
+        return (
+          <div className="quiz-row" key={item.id}>
+            <span className="scenario mono">{item.label}</span>
+            <div className="quiz-choices">
+              <button className={`btn btn-sm ${chosen==='valid' ? (item.valid?'btn-primary':'btn-danger') : ''}`} onClick={() => choose(item.id,'valid')}>Valid</button>
+              <button className={`btn btn-sm ${chosen==='invalid' ? (!item.valid?'btn-primary':'btn-danger') : ''}`} onClick={() => choose(item.id,'invalid')}>Invalid</button>
+              {chosen && (((chosen==='valid')===item.valid) ? <Pill tone="pass">✓</Pill> : <Pill tone="fail">✕</Pill>)}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function TestTypeMatchingActivity(){
+  const shuffledDefs = useMemo(() => [...TYPE_DEFS].sort(() => Math.random()-0.5), []);
+  const [matches, setMatches] = useState({}); // term -> chosen def text
+  const [selectedTerm, setSelectedTerm] = useState(null);
+  function pickTerm(term){ setSelectedTerm(term); }
+  function pickDef(defText){
+    if (!selectedTerm) return;
+    setMatches(prev => ({...prev, [selectedTerm]: defText}));
+    setSelectedTerm(null);
+  }
+  const correctCount = TYPE_DEFS.filter(t => matches[t.term] === t.def).length;
+  return (
+    <div>
+      <p className="text-muted" style={{fontSize:13.5}}>Click a term, then click the definition that matches it.</p>
+      <div className="grid-2">
+        <div>
+          <span className="eyebrow">Terms</span>
+          {TYPE_DEFS.map(t => (
+            <div key={t.term} className="quiz-row" style={{cursor:'pointer', borderColor: selectedTerm===t.term ? 'var(--brand)' : undefined}}
+              onClick={() => pickTerm(t.term)}>
+              <span className="scenario" style={{fontWeight:600}}>{t.term}</span>
+              {matches[t.term] && (matches[t.term]===t.def ? <Pill tone="pass">✓ matched</Pill> : <Pill tone="fail">✕ try again</Pill>)}
+            </div>
+          ))}
+        </div>
+        <div>
+          <span className="eyebrow">Definitions</span>
+          {shuffledDefs.map(t => (
+            <div key={t.def} className="quiz-row" style={{cursor:'pointer'}} onClick={() => pickDef(t.def)}>
+              <span className="scenario" style={{fontSize:12.5}}>{t.def}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+      <div className="card mt-16"><b>{correctCount}</b> of {TYPE_DEFS.length} matched correctly.</div>
+    </div>
+  );
+}
+
+function PracticeSection(){
+  const [tab, setTab] = useState('pn');
+  const tabs = [
+    ['pn','Positive vs Negative'], ['bva','Boundary Values'],
+    ['ep','Equivalence Partitioning'], ['tt','Test Type Matching'],
+  ];
+  return (
+    <div>
+      <span className="eyebrow">Stage 4</span>
+      <h1 className="page-title">Test Design Practice</h1>
+      <p className="page-sub">Four short drills. Each one is a core skill you'll use for real in the Builder next.</p>
+      <div className="subtabs">
+        {tabs.map(([key,label]) => (
+          <button key={key} className={`subtab ${tab===key?'active':''}`} onClick={()=>setTab(key)}>{label}</button>
+        ))}
+      </div>
+      {tab==='pn' && <PositiveNegativeActivity/>}
+      {tab==='bva' && <BoundaryValueActivity/>}
+      {tab==='ep' && <EquivalencePartitioningActivity/>}
+      {tab==='tt' && <TestTypeMatchingActivity/>}
+    </div>
+  );
+}
+
+/* ==========================================================================
+   SECTION 7 — VALIDATION / FEEDBACK ENGINE
+   Used by the Test Case Builder to give students real-time quality feedback,
+   separate from whether the case is "right" — this checks how well-WRITTEN
+   the test case is.
+   ========================================================================== */
+
+function validateTestCase(tc){
+  const issues = [];
+  const vague = ['works','good','fine','correct','ok','okay','it works','success'];
+  if (!tc.expected || tc.expected.trim().length < 8 || vague.includes(tc.expected.trim().toLowerCase())){
+    issues.push('Your expected result is too vague. Instead of saying "works," describe the exact message or screen the user should see.');
+  }
+  if (!tc.steps || tc.steps.trim().length < 6){
+    issues.push('Test steps are missing or too thin. List the numbered actions someone else could follow exactly.');
+  }
+  if (!tc.data || tc.data.trim().length < 2){
+    issues.push('Test data is missing. Add the specific values (e.g. a ZIP code, card number, or coupon) this case uses.');
+  }
+  if (!tc.area){
+    issues.push('Requirement area is missing. Tie this case to Product, Cart, Coupon, Shipping, Payment, or Order Confirmation.');
+  }
+  if (!tc.title || tc.title.trim().length < 8){
+    issues.push('Title is unclear. State the specific condition and outcome, e.g. "ZIP code with 4 digits is rejected."');
+  }
+  // light type/scenario mismatch check
+  const lower = (tc.title + ' ' + tc.steps).toLowerCase();
+  if (tc.type === 'Boundary Value' && !/\b(0|1|2|9|10|11|min|max|boundary|limit)\b/.test(lower)){
+    issues.push('Test type does not match the scenario. A Boundary Value case should reference a specific edge number or limit.');
+  }
+  if (tc.type === 'Regression' && !/(after|previously|still work|existing|regression)/.test(lower)){
+    issues.push('Test type does not match the scenario. A Regression case should reference behavior that must still work after a change.');
+  }
+  return issues;
+}
+
+/* ==========================================================================
+   SECTION 8 — STAGE 5: TEST CASE BUILDER + FINAL CHALLENGE
+   ========================================================================== */
+
+const emptyDraft = {
+  id:'', title:'', area:'', pre:'', steps:'', data:'', expected:'', actual:'', status:'Not Run', type:'', priority:'Medium',
+};
+
+function nextTcId(existing){
+  const nums = existing.map(t => parseInt((t.id.match(/\d+/)||['0'])[0],10)).filter(n=>!isNaN(n));
+  const max = nums.length ? Math.max(...nums) : 100;
+  return 'TC-' + (max+1);
+}
+
+function TestCaseForm({ onSave, editing, onCancelEdit }){
+  const [draft, setDraft] = useState(editing || emptyDraft);
+  const [issues, setIssues] = useState([]);
+  const [forceSave, setForceSave] = useState(false);
+
+  useEffect(() => { setDraft(editing || emptyDraft); setIssues([]); setForceSave(false); }, [editing]);
+
+  function update(field, val){ setDraft(prev => ({...prev, [field]: val})); }
+
+  function handleSubmit(){
+    const found = validateTestCase(draft);
+    if (found.length && !forceSave){ setIssues(found); return; }
+    onSave(draft);
+    setDraft(emptyDraft); setIssues([]); setForceSave(false);
+  }
+
+  return (
+    <div className="card">
+      <span className="eyebrow">{editing ? 'Edit test case' : 'New test case'}</span>
+      <div className="grid-2">
+        <div className="field">
+          <label className="field-label">Test Case Title</label>
+          <input className="input" value={draft.title} onChange={e=>update('title', e.target.value)} placeholder='e.g. "ZIP code with 4 digits is rejected"' />
+        </div>
+        <div className="field">
+          <label className="field-label">Requirement Area</label>
+          <select className="input" value={draft.area} onChange={e=>update('area', e.target.value)}>
+            <option value="">Select area…</option>
+            {REQUIREMENT_AREAS.map(a => <option key={a} value={a}>{a}</option>)}
+          </select>
+        </div>
+      </div>
+
+      <div className="field">
+        <label className="field-label">Preconditions</label>
+        <textarea className="input" style={{minHeight:44}} value={draft.pre} onChange={e=>update('pre', e.target.value)} placeholder="What must be true before the test starts?" />
+      </div>
+      <div className="field">
+        <label className="field-label">Test Steps</label>
+        <textarea className="input" value={draft.steps} onChange={e=>update('steps', e.target.value)} placeholder={"1. …\n2. …\n3. …"} />
+      </div>
+      <div className="grid-2">
+        <div className="field">
+          <label className="field-label">Test Data</label>
+          <textarea className="input" style={{minHeight:44}} value={draft.data} onChange={e=>update('data', e.target.value)} placeholder="ZIP: 1234 / Card: 4000000000000002 / etc." />
+        </div>
+        <div className="field">
+          <label className="field-label">Expected Result</label>
+          <textarea className="input" style={{minHeight:44}} value={draft.expected} onChange={e=>update('expected', e.target.value)} placeholder="The exact message/screen the user should see." />
+        </div>
+      </div>
+      <div className="field">
+        <label className="field-label">Actual Result</label>
+        <textarea className="input" style={{minHeight:44}} value={draft.actual} onChange={e=>update('actual', e.target.value)} placeholder="Fill in after you run the test in the Simulator (optional until then)." />
+      </div>
+
+      <div className="grid-3">
+        <div className="field">
+          <label className="field-label">Status</label>
+          <select className="input" value={draft.status} onChange={e=>update('status', e.target.value)}>
+            {STATUSES.map(s => <option key={s} value={s}>{s}</option>)}
+          </select>
+        </div>
+        <div className="field">
+          <label className="field-label">Test Type</label>
+          <select className="input" value={draft.type} onChange={e=>update('type', e.target.value)}>
+            <option value="">Select type…</option>
+            {TEST_TYPES.map(t => <option key={t} value={t}>{t}</option>)}
+          </select>
+        </div>
+        <div className="field">
+          <label className="field-label">Priority</label>
+          <select className="input" value={draft.priority} onChange={e=>update('priority', e.target.value)}>
+            {PRIORITIES.map(p => <option key={p} value={p}>{p}</option>)}
+          </select>
+        </div>
+      </div>
+
+      {issues.length > 0 && (
+        <div className="console-log mt-16">
+          <div className="l-prompt">$ validating test case…</div>
+          {issues.map((iss,i) => <div key={i} className="l-warn">⚠ {iss}</div>)}
+          <div className="l-info mt-16" style={{marginTop:10}}>Fix these, or save anyway if this is intentional (e.g. you're demonstrating a weak case).</div>
+        </div>
+      )}
+
+      <div className="flex gap-12 mt-16">
+        <button className="btn btn-primary" onClick={handleSubmit}>{editing ? 'Save changes' : 'Add test case'}</button>
+        {issues.length > 0 && <button className="btn btn-ghost" onClick={()=>setForceSave(true)}>Save anyway</button>}
+        {editing && <button className="btn btn-ghost" onClick={onCancelEdit}>Cancel</button>}
+      </div>
+    </div>
+  );
+}
+
+function exportCSV(testCases){
+  const cols = ['Test Case ID','Title','Requirement Area','Preconditions','Steps','Test Data','Expected Result','Actual Result','Status','Test Type','Priority'];
+  const rows = testCases.map(tc => [tc.id, tc.title, tc.area, tc.pre, tc.steps, tc.data, tc.expected, tc.actual, tc.status, tc.type, tc.priority]);
+  const esc = v => `"${String(v||'').replace(/"/g,'""').replace(/\n/g,' | ')}"`;
+  const csv = [cols.map(esc).join(','), ...rows.map(r => r.map(esc).join(','))].join('\n');
+  const blob = new Blob([csv], { type:'text/csv' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = 'checkout-qa-lab-test-cases.csv'; a.click();
+  URL.revokeObjectURL(url);
+}
+
+function ChallengeProgress({ testCases }){
+  const counts = {};
+  TEST_TYPES.forEach(t => counts[t] = testCases.filter(tc => tc.type === t).length);
+  const total = Math.min(testCases.length, CHALLENGE_TOTAL);
+  return (
+    <div className="card">
+      <span className="eyebrow">Final Challenge</span>
+      <p style={{fontSize:13.5, margin:'4px 0 14px 0'}}>
+        <b>{total} of {CHALLENGE_TOTAL}</b> required test cases completed.
+      </p>
+      <ProgressBar pct={(total/CHALLENGE_TOTAL)*100} colorVar="var(--brand)" />
+      <div className="mt-16" style={{display:'flex', flexDirection:'column', gap:8}}>
+        {Object.entries(CHALLENGE_TARGET).map(([type,target]) => {
+          const have = counts[type];
+          const met = have >= target;
+          return (
+            <div key={type} className="flex-between" style={{fontSize:12.5}}>
+              <span className={met ? '' : 'text-muted'}>{type}</span>
+              <span className="flex gap-8" style={{alignItems:'center'}}>
+                <span className="mono" style={{color: met ? 'var(--pass)' : 'var(--text-faint)'}}>{have} / {target}</span>
+                {met && <Pill tone="pass">✓</Pill>}
+              </span>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function BuilderSection({ testCases, setTestCases, pushToast }){
+  const [editingId, setEditingId] = useState(null);
+  const [hint, setHint] = useState(null);
+  const editing = editingId ? testCases.find(t => t.id === editingId) : null;
+
+  function saveCase(draft){
+    if (editingId){
+      setTestCases(prev => prev.map(t => t.id === editingId ? draft : t));
+      setEditingId(null);
+      pushToast(`${draft.id} updated.`, 'info');
+    } else {
+      const id = draft.id || nextTcId(testCases);
+      setTestCases(prev => [...prev, { ...draft, id }]);
+      pushToast(`${id} added.`);
+    }
+  }
+  function deleteCase(id){ setTestCases(prev => prev.filter(t => t.id !== id)); }
+  function loadSamples(){
+    setTestCases(prev => {
+      const existingIds = new Set(prev.map(t=>t.id));
+      const toAdd = SAMPLE_TEST_CASES.filter(s => !existingIds.has(s.id));
+      return [...prev, ...toAdd];
+    });
+    pushToast('8 sample test cases loaded for demo.');
+  }
+  function randomHint(){ setHint(HINTS[Math.floor(Math.random()*HINTS.length)]); }
+
+  return (
+    <div>
+      <span className="eyebrow">Stage 5</span>
+      <h1 className="page-title">Test Case Builder &amp; Final Challenge</h1>
+      <p className="page-sub">
+        Write real test cases against the checkout flow. You need 20 total, split
+        across the categories below — that mix is what makes a real QA suite
+        strong, not just long.
+      </p>
+
+      <div className="flex gap-12 mt-16" style={{flexWrap:'wrap'}}>
+        <button className="btn" onClick={randomHint}>💡 Ask for a hint</button>
+        <button className="btn" onClick={() => exportCSV(testCases)} disabled={testCases.length===0}>⬇ Export CSV</button>
+        <button className="btn btn-info" onClick={loadSamples}>Load Sample Test Cases (instructor demo)</button>
+      </div>
+
+      {hint && (
+        <div className="console-log mt-16">
+          <div className="l-prompt">$ hint --random</div>
+          <div className="l-info">→ {hint}</div>
+        </div>
+      )}
+
+      <div className="grid-2 mt-24">
+        <div>
+          <TestCaseForm onSave={saveCase} editing={editing} onCancelEdit={()=>setEditingId(null)} />
+
+          <div className="mt-24">
+            <span className="eyebrow">Your test cases ({testCases.length})</span>
+            {testCases.length === 0 && <p className="text-muted" style={{fontSize:13.5}}>No test cases yet — add your first one above, or load the instructor samples.</p>}
+            {[...testCases].reverse().map(tc => (
+              <div className="tc-card" key={tc.id}>
+                <div className="tc-head">
+                  <div>
+                    <span className="tc-id">{tc.id}</span>{'  '}
+                    <span className="tc-title">{tc.title || '(untitled)'}</span>
+                  </div>
+                  <div className="flex gap-8">
+                    <button className="btn btn-sm" onClick={()=>setEditingId(tc.id)}>Edit</button>
+                    <button className="btn btn-sm btn-danger" onClick={()=>deleteCase(tc.id)}>Delete</button>
+                  </div>
+                </div>
+                <div className="tc-meta">
+                  {tc.area && <Pill tone="info">{tc.area}</Pill>}
+                  {tc.type && <Pill tone="neutral">{tc.type}</Pill>}
+                  {tc.priority && <Pill tone={tc.priority==='High'?'fail':tc.priority==='Medium'?'warn':'neutral'}>{tc.priority}</Pill>}
+                  <StatusPill status={tc.status} />
+                </div>
+                <div className="tc-body">
+                  <div><b>Expected:</b> {tc.expected || '—'}</div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div>
+          <ChallengeProgress testCases={testCases} />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ==========================================================================
+   SECTION 9 — APP ROOT
+   ========================================================================== */
+
+const STAGES = [
+  { key:'home', label:'Orientation' },
+  { key:'requirements', label:'Requirements' },
+  { key:'simulator', label:'Simulator' },
+  { key:'practice', label:'Practice' },
+  { key:'builder', label:'Build & Ship' },
+];
+
+function App(){
+  const [section, setSection] = useState('home');
+  const [testCases, setTestCases] = useState([]);
+  const [toast, setToast] = useState(null);
+
+  function pushToast(message, tone='pass'){ setToast({ message, tone: tone==='pass'?'':tone==='error'?'error':'info' }); }
+
+  const activeIdx = STAGES.findIndex(s => s.key === section);
+
+  return (
+    <div className="app-shell">
+      <div className="topbar">
+        <div className="topbar-inner">
+          <div className="brand-row">
+            <div className="brand">
+              <div className="brand-mark">QA</div>
+              <div>
+                <div className="brand-text">Checkout QA Lab</div>
+                <div className="brand-sub">class-4 · test-case-design.suite</div>
+              </div>
+            </div>
+            <div className="run-badge"><span className="dot pulse"></span> lab session active</div>
+          </div>
+          <div className="pipeline">
+            {STAGES.map((s, i) => (
+              <React.Fragment key={s.key}>
+                <button className={`stage ${section===s.key ? 'active':''} ${i<activeIdx ? 'done':''}`} onClick={()=>setSection(s.key)}>
+                  <span className="stage-num">{i+1}</span>{s.label}
+                </button>
+                {i < STAGES.length-1 && <span className="stage-arrow">→</span>}
+              </React.Fragment>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      <ConsoleStrip testCases={testCases} onJump={()=>setSection('builder')} />
+
+      <div className="content">
+        {section==='home' && <HomeSection goTo={setSection} />}
+        {section==='requirements' && <RequirementsSection />}
+        {section==='simulator' && <SimulatorSection pushToast={pushToast} />}
+        {section==='practice' && <PracticeSection />}
+        {section==='builder' && <BuilderSection testCases={testCases} setTestCases={setTestCases} pushToast={pushToast} />}
+      </div>
+
+      <footer className="app-footer">
+        Checkout QA Lab · built for Class 4 — Test Case Design + Test Types &amp; Levels · runs entirely in your browser, no backend
+      </footer>
+
+      <Toast toast={toast} onClose={()=>setToast(null)} />
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+</script>
+</body>
+</html>
