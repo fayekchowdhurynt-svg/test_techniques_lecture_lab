@@ -796,8 +796,19 @@ function SimulatorSection({ pushToast }) {
     return Object.keys(errs).length === 0;
   }
 
-  function submitShipping(){
+  // Cart step -> Shipping step: only the cart needs to be non-empty here.
+  // (Shipping FIELD validation happens separately, once the student is
+  // actually on the shipping step — see submitShipping below. Running full
+  // shipping validation from the cart step was the bug: the fields are still
+  // empty at that point, so validation silently failed and the button
+  // appeared to do nothing.)
+  function proceedToShipping(){
     if (cartItems.length === 0){ pushToast('Your cart is empty. Add a product before checking out.', 'error'); return; }
+    setStep('shipping');
+  }
+
+  // Shipping step -> Payment step: now we actually validate the shipping form.
+  function submitShipping(){
     if (validateShipping()) setStep('payment');
   }
 
@@ -908,7 +919,7 @@ function SimulatorSection({ pushToast }) {
                 </div>
                 {discount>0 && <div className="flex-between" style={{fontSize:13.5}}><span className="text-muted">Discount</span><span className="mono" style={{color:'var(--pass)'}}>-{money(discount)}</span></div>}
 
-                <button className="btn btn-primary btn-block mt-16" onClick={submitShipping}>Continue to Shipping →</button>
+                <button className="btn btn-primary btn-block mt-16" onClick={proceedToShipping}>Continue to Shipping →</button>
               </div>
             )}
           </div>
